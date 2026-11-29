@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/Tuan200596/user-management-api/pgk/cache"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 type JWTService struct {
@@ -264,15 +266,30 @@ func (js *JWTService) StoreRefreshToken(
 func (js *JWTService) ValidateRefreshToken(
 	token string,
 ) (RefreshToken, error) {
+	if token == "" {
+		return RefreshToken{}, utils.NewError(
+			"Invalid refresh token",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
 	cacheKey := "refresh_token:" + token
 
 	var refreshToken RefreshToken
 
 	err := js.cache.Get(cacheKey, &refreshToken)
+
+	if errors.Is(err, redis.Nil) {
+		return RefreshToken{}, utils.NewError(
+			"Invalid or expired refresh token",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
 	if err != nil {
 		return RefreshToken{}, utils.WrapError(
 			err,
-			"Cannot get refresh token",
+			"Cannot retrieve refresh token",
 			utils.ErrCodeInternal,
 		)
 	}
@@ -282,6 +299,22 @@ func (js *JWTService) ValidateRefreshToken(
 		return RefreshToken{}, utils.NewError(
 			"Refresh token expired or revoked",
 			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	userUUID, err := uuid.Parse(refreshToken.UserUUID)
+
+	if err != nil || userUUID == uuid.Nil {
+		return RefreshToken{}, utils.NewError(
+			"Invalid refresh token data",
+			utils.ErrCodeInternal,
+		)
+	}
+
+	if refreshToken.Token != token {
+		return RefreshToken{}, utils.NewError(
+			"Invalid refresh token data",
+			utils.ErrCodeInternal,
 		)
 	}
 

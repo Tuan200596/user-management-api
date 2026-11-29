@@ -1,8 +1,8 @@
 package v1service
 
 import (
+	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +16,7 @@ import (
 	"github.com/Tuan200596/user-management-api/pgk/rabbitmq"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/time/rate"
@@ -92,8 +93,11 @@ func (as *authService) CleanupClients(ip string) {
 	delete(clients, ip)
 }
 
-func (as *authService) Login(ctx *gin.Context, email, password string) (string, string, int, error) {
-	context := ctx.Request.Context()
+func (as *authService) Login(
+	ctx *gin.Context,
+	email, password string,
+) (string, string, int, error) {
+	requestContext := ctx.Request.Context()
 
 	ip := as.getClientIP(ctx)
 
@@ -102,107 +106,290 @@ func (as *authService) Login(ctx *gin.Context, email, password string) (string, 
 	}
 
 	email = utils.NormalizeString(email)
-	user, err := as.userRepo.GetByEmail(context, email)
+
+	user, err := as.userRepo.GetByEmail(
+		requestContext,
+		email,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", 0, utils.NewError(
+			"Invalid email or password",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
 	if err != nil {
-		as.getLoginAttempt(ip)
-		return "", "", 0, utils.NewError("Invalid email or password", utils.ErrCodeUnauthorized)
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to retrieve user",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.UserPassword), []byte(password)); err != nil {
-		as.getLoginAttempt(ip)
-		return "", "", 0, utils.NewError("Invalid email or password", utils.ErrCodeUnauthorized)
-
+	if err := bcrypt.CompareHashAndPassword(
+		[]byte(user.UserPassword),
+		[]byte(password),
+	); err != nil {
+		return "", "", 0, utils.NewError(
+			"Invalid email or password",
+			utils.ErrCodeUnauthorized,
+		)
 	}
 
-	accessToken, err := as.tokenService.GenerateAccessToken(user)
+	if user.UserStatus != 1 ||
+		user.UserDeletedAt.Valid {
+		return "", "", 0, utils.NewError(
+			"User account is unavailable",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	accessToken, err := as.tokenService.GenerateAccessToken(
+		user,
+	)
 	if err != nil {
-		return "", "", 0, utils.WrapError(err, "Unable to create access token", utils.ErrCodeInternal)
-
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to generate access token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	refreshToken, err := as.tokenService.GenerateRefreshToken(user)
+	refreshToken, err := as.tokenService.GenerateRefreshToken(
+		user,
+	)
 	if err != nil {
-		return "", "", 0, utils.WrapError(err, "Unable to create access token", utils.ErrCodeInternal)
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to generate refresh token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	if err := as.tokenService.StoreRefreshToken(refreshToken); err != nil {
-		return "", "", 0, utils.WrapError(err, "Cannot save refresh token", utils.ErrCodeInternal)
-
+	if err := as.tokenService.StoreRefreshToken(
+		refreshToken,
+	); err != nil {
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to store refresh token",
+			utils.ErrCodeInternal,
+		)
 	}
 
 	as.CleanupClients(ip)
 
-	return accessToken, refreshToken.Token, int(auth.AccessTokenTTL.Seconds()), nil
-
+	return accessToken,
+		refreshToken.Token,
+		int(auth.AccessTokenTTL.Seconds()),
+		nil
 }
 
-func (as *authService) Logout(ctx *gin.Context, refreshToken string) error {
+func (as *authService) Logout(
+	ctx *gin.Context,
+	refreshToken string,
+) error {
 	authHeader := ctx.GetHeader("Authorization")
-	if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
-		return utils.NewError("Missing Authorization header", utils.ErrCodeUnauthorized)
+
+	scheme, accessToken, ok := strings.Cut(
+		authHeader,
+		" ",
+	)
+
+	accessToken = strings.TrimSpace(accessToken)
+
+	if !ok ||
+		!strings.EqualFold(scheme, "Bearer") ||
+		accessToken == "" {
+		return utils.NewError(
+			"Missing or invalid Authorization header",
+			utils.ErrCodeUnauthorized,
+		)
 	}
 
-	accessToken := strings.TrimPrefix(authHeader, "Bearer ")
-
-	_, claims, err := as.tokenService.ParseToken(accessToken)
+	payload, jti, err := as.tokenService.ParseAccessToken(
+		accessToken,
+	)
 	if err != nil {
-		return utils.NewError("Invalid access token", utils.ErrCodeUnauthorized)
+		return err
 	}
 
-	if jti, ok := claims["jti"].(string); ok {
-		expUnix, _ := claims["exp"].(float64)
-		exp := time.Unix(int64(expUnix), 0)
-		key := "blacklist:" + jti
-		ttl := time.Until(exp)
-		as.cacheService.Set(key, "revoked", ttl)
-	}
-
-	_, err = as.tokenService.ValidateRefreshToken(refreshToken)
+	token, err := as.tokenService.ValidateRefreshToken(
+		refreshToken,
+	)
 	if err != nil {
-		return utils.NewError("Refresh token is invalid or revoked", utils.ErrCodeUnauthorized)
+		return err
 	}
 
-	if err := as.tokenService.RevokeRefreshToken(refreshToken); err != nil {
-		return utils.WrapError(err, "Unable to revoke token", utils.ErrCodeInternal)
+	accessUserUUID, err := uuid.Parse(payload.UserUUID)
+	if err != nil {
+		return utils.NewError(
+			"Invalid access token user",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	refreshUserUUID, err := uuid.Parse(token.UserUUID)
+	if err != nil {
+		return utils.NewError(
+			"Invalid refresh token user",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	if accessUserUUID != refreshUserUUID {
+		return utils.NewError(
+			"Token ownership mismatch",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	_, claims, err := as.tokenService.ParseToken(
+		accessToken,
+	)
+	if err != nil {
+		return err
+	}
+
+	expiration, err := claims.GetExpirationTime()
+	if err != nil || expiration == nil {
+		return utils.NewError(
+			"Invalid token expiration",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	ttl := time.Until(expiration.Time)
+
+	if ttl <= 0 {
+		return utils.NewError(
+			"Access token expired",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	blacklistKey := "blacklist:" + jti
+
+	if err := as.cacheService.Set(
+		blacklistKey,
+		"revoked",
+		ttl,
+	); err != nil {
+		return utils.WrapError(
+			err,
+			"Unable to revoke access token",
+			utils.ErrCodeInternal,
+		)
+	}
+
+	if err := as.tokenService.RevokeRefreshToken(
+		refreshToken,
+	); err != nil {
+		return utils.WrapError(
+			err,
+			"Unable to revoke refresh token",
+			utils.ErrCodeInternal,
+		)
 	}
 
 	return nil
 }
 
-func (as *authService) RefreshToken(ctx *gin.Context, refreshTokenString string) (string, string, int, error) {
-	context := ctx.Request.Context()
+func (as *authService) RefreshToken(
+	ctx *gin.Context,
+	refreshTokenString string,
+) (string, string, int, error) {
+	requestContext := ctx.Request.Context()
 
-	token, err := as.tokenService.ValidateRefreshToken(refreshTokenString)
+	token, err := as.tokenService.ValidateRefreshToken(
+		refreshTokenString,
+	)
 	if err != nil {
-		return "", "", 0, utils.NewError("Refresh token is invalid or revoked", utils.ErrCodeUnauthorized)
+		return "", "", 0, err
 	}
 
-	userUuid, _ := uuid.Parse(token.UserUUID)
-	user, err := as.userRepo.GetByUuid(context, userUuid)
+	userUUID, err := uuid.Parse(token.UserUUID)
+	if err != nil || userUUID == uuid.Nil {
+		return "", "", 0, utils.NewError(
+			"Invalid refresh token user",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	user, err := as.userRepo.GetByUuid(
+		requestContext,
+		userUUID,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", 0, utils.NewError(
+			"User not found",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
 	if err != nil {
-		return "", "", 0, utils.NewError("User not found", utils.ErrCodeUnauthorized)
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to retrieve user",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	accessToken, err := as.tokenService.GenerateAccessToken(user)
+	if user.UserStatus != 1 ||
+		user.UserDeletedAt.Valid {
+		return "", "", 0, utils.NewError(
+			"User account is unavailable",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	accessToken, err := as.tokenService.GenerateAccessToken(
+		user,
+	)
 	if err != nil {
-		return "", "", 0, utils.WrapError(err, "Unable to create access token", utils.ErrCodeInternal)
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to generate access token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	refreshToken, err := as.tokenService.GenerateRefreshToken(user)
+	refreshToken, err := as.tokenService.GenerateRefreshToken(
+		user,
+	)
 	if err != nil {
-		return "", "", 0, utils.WrapError(err, "Unable to create access token", utils.ErrCodeInternal)
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to generate refresh token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	if err := as.tokenService.RevokeRefreshToken(refreshTokenString); err != nil {
-		return "", "", 0, utils.WrapError(err, "Unable to revoke token", utils.ErrCodeInternal)
+	if err := as.tokenService.RevokeRefreshToken(
+		refreshTokenString,
+	); err != nil {
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to revoke refresh token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	if err := as.tokenService.StoreRefreshToken(refreshToken); err != nil {
-		return "", "", 0, utils.WrapError(err, "Cannot save refresh token", utils.ErrCodeInternal)
+	if err := as.tokenService.StoreRefreshToken(
+		refreshToken,
+	); err != nil {
+		return "", "", 0, utils.WrapError(
+			err,
+			"Unable to store refresh token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	return accessToken, refreshToken.Token, int(auth.AccessTokenTTL.Seconds()), nil
-
+	return accessToken,
+		refreshToken.Token,
+		int(auth.AccessTokenTTL.Seconds()),
+		nil
 }
 
 func (as *authService) RequestForgotPassword(ctx *gin.Context, email string) error {
@@ -257,45 +444,103 @@ func (as *authService) RequestForgotPassword(ctx *gin.Context, email string) err
 	return nil
 }
 
-func (as *authService) ResetPassword(ctx *gin.Context, token, password string) error {
-	context := ctx.Request.Context()
+func (as *authService) ResetPassword(
+	ctx *gin.Context,
+	token, password string,
+) error {
+	requestContext := ctx.Request.Context()
+
+	if token == "" {
+		return utils.NewError(
+			"Invalid or expired token",
+			utils.ErrCodeNotFound,
+		)
+	}
+
+	cacheKey := "reset:" + token
 
 	var userUUIDStr string
-	err := as.cacheService.Get("reset:"+token, &userUUIDStr)
-	if err == redis.Nil || userUUIDStr == "" {
-		return utils.NewError("Invalid or expired token", utils.ErrCodeNotFound)
+
+	err := as.cacheService.Get(
+		cacheKey,
+		&userUUIDStr,
+	)
+
+	if errors.Is(err, redis.Nil) {
+		return utils.NewError(
+			"Invalid or expired token",
+			utils.ErrCodeNotFound,
+		)
 	}
 
 	if err != nil {
-		return utils.NewError("Failed to get reset token", utils.ErrCodeInternal)
+		return utils.WrapError(
+			err,
+			"Unable to retrieve reset token",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	userUuid, err := uuid.Parse(userUUIDStr)
-	if err != nil {
-		return utils.WrapError(err, "Uuid is invalid", utils.ErrCodeInternal)
+	if userUUIDStr == "" {
+		return utils.NewError(
+			"Invalid or expired token",
+			utils.ErrCodeNotFound,
+		)
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	userUUID, err := uuid.Parse(userUUIDStr)
+
+	if err != nil || userUUID == uuid.Nil {
+		return utils.NewError(
+			"Invalid reset token data",
+			utils.ErrCodeInternal,
+		)
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword(
+		[]byte(password),
+		bcrypt.DefaultCost,
+	)
 	if err != nil {
-		return utils.WrapError(err, "Failed to hash passowrd", utils.ErrCodeInternal)
+		return utils.WrapError(
+			err,
+			"Unable to hash password",
+			utils.ErrCodeInternal,
+		)
 	}
 
 	input := sqlc.UpdatePasswordParams{
 		UserPassword: string(hashedPassword),
-		UserUuid:     userUuid,
+		UserUuid:     userUUID,
 	}
 
-	updatedUser, err := as.userRepo.UpdatePassword(context, input)
+	_, err = as.userRepo.UpdatePassword(
+		requestContext,
+		input,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return utils.NewError(
+			"User not found",
+			utils.ErrCodeNotFound,
+		)
+	}
+
 	if err != nil {
-		log.Printf("DEBUG reset: update failed: %v", err)
-		return utils.NewError("Failed to update new password", utils.ErrCodeInternal)
+		return utils.WrapError(
+			err,
+			"Unable to update password",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	// Kiểm tra ngay: hash vừa lưu có khớp với mật khẩu mới không
-	matchErr := bcrypt.CompareHashAndPassword([]byte(updatedUser.UserPassword), []byte(password))
-	log.Printf("DEBUG reset: email=%s pwLen=%d match=%v", updatedUser.UserEmail, len(password), matchErr == nil)
-
-	as.cacheService.Clear("reset:" + token)
+	if err := as.cacheService.Clear(cacheKey); err != nil {
+		return utils.WrapError(
+			err,
+			"Unable to invalidate reset token",
+			utils.ErrCodeInternal,
+		)
+	}
 
 	return nil
 }
