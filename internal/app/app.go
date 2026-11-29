@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -52,7 +51,10 @@ func NewApplication(
 		)
 	}
 
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.CustomRecoveryWithWriter(nil, func(ctx *gin.Context, _ any) {
+		ctx.AbortWithStatus(http.StatusInternalServerError)
+	}))
 
 	r.Use(metrics.GinMiddleware())
 
@@ -214,8 +216,6 @@ func (a *Application) Run() error {
 			err,
 		)
 	}
-
-	log.Println("Server exited gracefully")
 
 	logger.Log.Info().
 		Msg("Server exited gracefully")

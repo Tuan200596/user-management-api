@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"strings"
+	"path/filepath"
 	"time"
 
 	"github.com/natefinch/lumberjack"
@@ -34,11 +34,9 @@ func InitLogger(config LoggerConfig) {
 }
 
 func NewLogger(config LoggerConfig) *zerolog.Logger {
-	zerolog.TimeFieldFormat = time.RFC3339
-
-	lvl, err := zerolog.ParseLevel(config.Level)
+	level, err := zerolog.ParseLevel(config.Level)
 	if err != nil {
-		lvl = zerolog.InfoLevel
+		level = zerolog.InfoLevel
 	}
 
 	fileWriter := &lumberjack.Logger{
@@ -49,44 +47,69 @@ func NewLogger(config LoggerConfig) *zerolog.Logger {
 		Compress:   config.Compress,
 	}
 
-	var writer io.Writer
+	var writer io.Writer = fileWriter
 
 	if config.IsDev == "development" {
 		var consoleWriter io.Writer
-		if strings.Contains(config.Filename, "app.log") {
-			consoleWriter = zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: time.RFC3339}
+
+		if filepath.Base(config.Filename) == "app.log" {
+			consoleWriter = zerolog.ConsoleWriter{
+				Out:        os.Stdout,
+				TimeFormat: time.RFC3339,
+			}
 		} else {
-			consoleWriter = PrettyJSONWriter{Writer: os.Stdout}
+			consoleWriter = PrettyJSONWriter{
+				Writer: os.Stdout,
+			}
 		}
-		writer = zerolog.MultiLevelWriter(consoleWriter, fileWriter)
-	} else {
-		writer = fileWriter
+
+		writer = zerolog.MultiLevelWriter(
+			consoleWriter,
+			fileWriter,
+		)
 	}
 
-	logger := zerolog.New(writer).Level(lvl).With().Timestamp().Logger()
+	log := zerolog.New(
+		zerolog.SyncWriter(writer),
+	).
+		Level(level).
+		With().
+		Timestamp().
+		Logger()
 
-	return &logger
+	return &log
 }
 
 type PrettyJSONWriter struct {
 	Writer io.Writer
 }
 
-func (w PrettyJSONWriter) Write(p []byte) (n int, err error) {
+func (w PrettyJSONWriter) Write(p []byte) (int, error) {
 	var prettyJSON bytes.Buffer
 
-	err = json.Indent(&prettyJSON, p, "", "  ")
-	if err != nil {
+	if err := json.Indent(
+		&prettyJSON,
+		p,
+		"",
+		"  ",
+	); err != nil {
 		return w.Writer.Write(p)
 	}
 
-	return w.Writer.Write(prettyJSON.Bytes())
+	n, err := w.Writer.Write(prettyJSON.Bytes())
+
+	if err != nil {
+		return 0, err
+	}
+
+	if n != prettyJSON.Len() {
+		return 0, io.ErrShortWrite
+	}
+
+	return len(p), nil
 }
 
 func GetTraceID(ctx context.Context) string {
-	if traceID, ok := ctx.Value(TraceIdKey).(string); ok {
-		return traceID
-	}
-
-	return ""
+	traceID, _ := ctx.Value(TraceIdKey).(string)
+	return traceID
 }

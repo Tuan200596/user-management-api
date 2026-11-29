@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"net/http"
+
 	"github.com/Tuan200596/user-management-api/internal/middleware"
 	v1routes "github.com/Tuan200596/user-management-api/internal/routes/v1"
 	"github.com/Tuan200596/user-management-api/internal/utils"
@@ -14,46 +16,60 @@ type Route interface {
 	Register(r *gin.RouterGroup)
 }
 
-func RegisterRoutes(r *gin.Engine, authService auth.TokenService, cacheService cache.RedisCacheService, routes ...Route) {
+func RegisterRoutes(
+	r *gin.Engine,
+	authService auth.TokenService,
+	cacheService cache.RedisCacheService,
+	routes ...Route,
+) {
+	httpLogger := utils.NewLoggerWithPath(
+		"http.log",
+		"info",
+	)
 
-	httplogger := utils.NewLoggerWithPath("http.log", "info")
+	recoveryLogger := utils.NewLoggerWithPath(
+		"recovery.log",
+		"warn",
+	)
 
-	recoverylogger := utils.NewLoggerWithPath("recovery.log", "warning")
+	rateLimiterLogger := utils.NewLoggerWithPath(
+		"rate_limiter.log",
+		"warn",
+	)
 
-	ratelimiterlogger := utils.NewLoggerWithPath("rate_limiter.log", "warn")
-
-	r.Use(gzip.Gzip(gzip.DefaultCompression))
 	r.Use(
-		middleware.RateLimiterMiddleware(ratelimiterlogger), // Phải để đầu tiên để tránh Ddos
-		middleware.CORSMiddleware(),
 		middleware.TraceMiddleware(),
-		middleware.LoggerMiddleware(httplogger),
-		middleware.RecoveryMiddleware(recoverylogger),
+		middleware.LoggerMiddleware(httpLogger),
+		middleware.RecoveryMiddleware(recoveryLogger),
+		middleware.CORSMiddleware(),
+		middleware.RateLimiterMiddleware(rateLimiterLogger),
 		middleware.ApiKeyMiddleware(),
+		gzip.Gzip(gzip.DefaultCompression),
 	)
 
-	v1api := r.Group("/api/v1")
+	v1API := r.Group("/api/v1")
 
-	middleware.InitAuthMiddleware(authService, cacheService)
-
-	// Bảo vệ login khỏi Register
-	protected := v1api.Group("")
-	protected.Use(
-		middleware.AuthMiddleware(),
+	middleware.InitAuthMiddleware(
+		authService,
+		cacheService,
 	)
+
+	protected := v1API.Group("")
+	protected.Use(middleware.AuthMiddleware())
 
 	for _, route := range routes {
 		switch route.(type) {
 		case *v1routes.AuthRoutes:
-			route.Register(v1api)
+			route.Register(v1API)
+
 		default:
 			route.Register(protected)
 		}
 	}
+
 	r.NoRoute(func(ctx *gin.Context) {
-		ctx.JSON(404, gin.H{
+		ctx.JSON(http.StatusNotFound, gin.H{
 			"error": "Not found",
-			"path":  ctx.Request.URL.Path,
 		})
 	})
 }

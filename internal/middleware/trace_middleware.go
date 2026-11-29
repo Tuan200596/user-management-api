@@ -2,25 +2,45 @@ package middleware
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/Tuan200596/user-management-api/pgk/logger"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
+
+const traceIDHeader = "X-Trace-Id"
 
 func TraceMiddleware() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		traceID := ctx.GetHeader("X-Trace-Id")
-		if traceID == "" {
-			traceID = uuid.New().String()
+		traceID := ctx.GetHeader(traceIDHeader)
+
+		parsedID, err := uuid.Parse(traceID)
+
+		if err != nil {
+			traceID = uuid.NewString()
+		} else {
+			traceID = parsedID.String()
 		}
 
-		contextValue := context.WithValue(ctx.Request.Context(), logger.TraceIdKey, traceID)
-		ctx.Request = ctx.Request.WithContext(contextValue)
+		requestContext := context.WithValue(
+			ctx.Request.Context(),
+			logger.TraceIdKey,
+			traceID,
+		)
 
-		ctx.Writer.Header().Set("X-Trace-Id", traceID)
+		ctx.Request = ctx.Request.WithContext(
+			requestContext,
+		)
 
-		ctx.Set(string(logger.TraceIdKey), traceID)
+		ctx.Writer.Header().Set(
+			traceIDHeader,
+			traceID,
+		)
+
+		ctx.Set(
+			string(logger.TraceIdKey),
+			traceID,
+		)
 
 		ctx.Next()
 	}

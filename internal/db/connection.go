@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"fmt"
-
 	"time"
 
 	"github.com/Tuan200596/user-management-api/internal/config"
@@ -15,51 +14,63 @@ import (
 	"github.com/jackc/pgx/v5/tracelog"
 )
 
-var DB sqlc.Querier
-var DBPool *pgxpool.Pool
+var (
+	DB     sqlc.Querier
+	DBPool *pgxpool.Pool
+)
 
 func InitDB() error {
 	connStr := config.NewConfig().DNS()
 
 	conf, err := pgxpool.ParseConfig(connStr)
 	if err != nil {
-		return fmt.Errorf("error parsing DB config: %v", err)
+		return fmt.Errorf("invalid database configuration")
 	}
 
-	sqlLogger := utils.NewLoggerWithPath("sql.log", "info")
+	// Enable SQL tracing only when explicitly requested.
+	if utils.GetIntEnv("PERF_SQL_TRACE", 0) == 1 {
+		sqlLogger := utils.NewLoggerWithPath(
+			"sql.log",
+			"info",
+		)
 
-	if utils.GetIntEnv("PERF_SQL_TRACE", 1) == 1 {
 		conf.ConnConfig.Tracer = &tracelog.TraceLog{
 			Logger: &pgx.PgxZerologTracer{
 				Logger:         *sqlLogger,
 				SlowQueryLimit: 500 * time.Millisecond,
 			},
-			LogLevel: tracelog.LogLevelDebug,
+			LogLevel: tracelog.LogLevelInfo,
 		}
-
 	}
 
+	// PostgreSQL connection pool configuration.
 	conf.MaxConns = 50
 	conf.MinConns = 5
 	conf.MaxConnLifetime = 30 * time.Minute
 	conf.MaxConnIdleTime = 5 * time.Minute
-	conf.HealthCheckPeriod = 1 * time.Minute
+	conf.HealthCheckPeriod = time.Minute
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
 	defer cancel()
 
-	DBPool, err = pgxpool.NewWithConfig(ctx, conf)
+	pool, err := pgxpool.NewWithConfig(ctx, conf)
 	if err != nil {
-		return fmt.Errorf("error creating DB pool: %v", err)
+		return fmt.Errorf("failed to create database pool")
 	}
 
-	DB = sqlc.New(DBPool)
-
-	if err := DBPool.Ping(ctx); err != nil {
-		return fmt.Errorf("db ping error: %v", err)
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return fmt.Errorf("database ping failed")
 	}
 
-	logger.Log.Info().Msg("Connected Database Postgressql")
+	DBPool = pool
+	DB = sqlc.New(pool)
+
+	logger.Log.Info().
+		Msg("Connected to PostgreSQL")
 
 	return nil
 }
