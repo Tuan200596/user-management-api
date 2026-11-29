@@ -1,7 +1,7 @@
 
 # Performance testing environment.
 # The project name is retained to preserve existing benchmark volumes.
-name: shopping-cart-perf
+name: user-management-api
 
 services:
   db:
