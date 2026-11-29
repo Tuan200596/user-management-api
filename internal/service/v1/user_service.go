@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,120 +36,6 @@ func NewUserService(repo repository.UserRepository, redisClient *redis.Client) U
 	}
 }
 
-// func (us *userService) GetAllUsers(
-// 	ctx *gin.Context,
-// 	search, orderBy, sort string,
-// 	page, limit int32,
-// 	deleted bool,
-// ) ([]sqlc.User, int32, error) {
-// 	if sort == "" {
-// 		sort = "desc"
-// 	}
-// 	if orderBy == "" {
-// 		orderBy = "user_created_at"
-// 	}
-// 	if page <= 0 {
-// 		page = 1
-// 	}
-// 	if limit <= 0 {
-// 		limit = int32(utils.GetIntEnv("LIMIT_ITEM_ON_PER_PAGE", 10))
-// 	}
-
-// 	cacheKey := us.generateCacheKey(
-// 		search, orderBy, sort, page, limit, deleted,
-// 	)
-
-// 	type cachedResult struct {
-// 		Users []sqlc.User `json:"users"`
-// 		Total int32       `json:"total"`
-// 	}
-
-// 	var cached cachedResult
-// 	if err := us.cache.Get(cacheKey, &cached); err == nil && cached.Users != nil {
-// 		return cached.Users, cached.Total, nil
-// 	}
-
-// 	resultCh := us.group.DoChan(cacheKey, func() (any, error) {
-// 		// Kiểm tra Redis lần nữa sau khi vào singleflight.
-// 		var existing cachedResult
-// 		if err := us.cache.Get(cacheKey, &existing); err == nil && existing.Users != nil {
-// 			return existing, nil
-// 		}
-
-// 		// Timeout độc lập với request đầu tiên.
-// 		queryCtx, cancel := context.WithTimeout(
-// 			context.Background(),
-// 			10*time.Second,
-// 		)
-// 		defer cancel()
-
-// 		offset := (page - 1) * limit
-
-// 		users, err := us.repo.GetAllV2(
-// 			queryCtx, search, orderBy, sort,
-// 			limit, offset, deleted,
-// 		)
-// 		if err != nil {
-// 			return nil, utils.WrapError(
-// 				err, "failed to fetch users", utils.ErrCodeInternal,
-// 			)
-// 		}
-
-// 		// total, err := us.repo.CountUsers(queryCtx, search, deleted)
-// 		// if err != nil {
-// 		// 	return nil, utils.WrapError(
-// 		// 		err, "failed to count users", utils.ErrCodeInternal,
-// 		// 	)
-// 		// }
-// 		// Cache tổng số user theo bộ lọc.
-// 		// Không phụ thuộc page, limit, orderBy hoặc sort.
-// 		countSearch := strings.TrimSpace(search)
-// 		countKey := fmt.Sprintf("users:count:%q:%t", countSearch, deleted)
-
-// 		var total int64
-
-// 		// Kiểm tra cache tổng số user.
-// 		if err := us.cache.Get(countKey, &total); err != nil {
-
-// 			// Cache miss: truy vấn PostgreSQL.
-// 			total, err = us.repo.CountUsers(queryCtx, search, deleted)
-// 			if err != nil {
-// 				return nil, utils.WrapError(
-// 					err, "failed to count users", utils.ErrCodeInternal,
-// 				)
-// 			}
-
-// 			// Lưu kết quả đếm trong 10 giây.
-// 			if err := us.cache.Set(countKey, total, 10*time.Second); err != nil {
-// 				logger.Log.Warn().Err(err).Msg("Failed to cache user count")
-// 			}
-// 		}
-
-// 		result := cachedResult{
-// 			Users: users,
-// 			Total: int32(total),
-// 		}
-
-// 		us.cache.Set(cacheKey, result, 10*time.Second)
-
-// 		return result, nil
-// 	})
-
-// 	select {
-// 	case <-ctx.Request.Context().Done():
-// 		return nil, 0, ctx.Request.Context().Err()
-
-// 	case result := <-resultCh:
-// 		if result.Err != nil {
-// 			return nil, 0, result.Err
-// 		}
-
-// 		data := result.Val.(cachedResult)
-// 		return data.Users, data.Total, nil
-// 	}
-
-// }
-
 func (us *userService) GetAllUsers(
 	ctx *gin.Context,
 	search, orderBy, sort string,
@@ -168,6 +53,15 @@ func (us *userService) GetAllUsers(
 	}
 	if limit <= 0 {
 		limit = int32(utils.GetIntEnv("LIMIT_ITEM_ON_PER_PAGE", 10))
+	}
+
+	offset64 := (int64(page) - 1) * int64(limit)
+
+	if offset64 > math.MaxInt32 {
+		return nil, 0, utils.NewError(
+			"page offset exceeds supported range",
+			utils.ErrCodeBadRequest,
+		)
 	}
 
 	cacheKey := us.generateCacheKey(
@@ -200,7 +94,7 @@ func (us *userService) GetAllUsers(
 		)
 		defer cancel()
 
-		offset := (page - 1) * limit
+		offset := int32(offset64)
 
 		users, err := us.repo.GetAllV2(
 			queryCtx,
@@ -345,10 +239,7 @@ func (us *userService) CreateUser(ctx *gin.Context, input sqlc.CreateUserParams)
 		return sqlc.User{}, utils.WrapError(err, "failed to create a new user", utils.ErrCodeInternal)
 	}
 
-	// Clear cache redis
-	if err := us.cache.Clear("users:*"); err != nil {
-		logger.Log.Warn().Err(err).Msg("Failed to clear cache")
-	}
+	us.invalidateUsersCache()
 
 	return user, nil
 
@@ -391,42 +282,67 @@ func (us *userService) UpdateUser(ctx *gin.Context, input sqlc.UpdateUserParams)
 		return sqlc.User{}, utils.WrapError(err, "failed to update user", utils.ErrCodeInternal)
 	}
 
-	// Clear cache redis
-	if err := us.cache.Clear("users:*"); err != nil {
-		logger.Log.Warn().Err(err).Msg("Failed to clear cache")
-	}
+	us.invalidateUsersCache()
 
 	return updatedUser, nil
 }
 
-func (us *userService) SoftDeleteUser(ctx *gin.Context, uuid uuid.UUID) (sqlc.User, error) {
-	context := ctx.Request.Context()
+func (us *userService) SoftDeleteUser(
+	ctx *gin.Context,
+	uuid uuid.UUID,
+) (sqlc.User, error) {
+	user, err := us.repo.SoftDelete(
+		ctx.Request.Context(),
+		uuid,
+	)
 
-	softDeletedUser, err := us.repo.SoftDelete(context, uuid)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return sqlc.User{}, utils.NewError("user not found", utils.ErrCodeNotFound)
+			return sqlc.User{}, utils.NewError(
+				"user not found",
+				utils.ErrCodeNotFound,
+			)
 		}
 
-		return sqlc.User{}, utils.WrapError(err, "failed to delete user", utils.ErrCodeInternal)
+		return sqlc.User{}, utils.WrapError(
+			err,
+			"failed to delete user",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	return softDeletedUser, nil
+	us.invalidateUsersCache()
+
+	return user, nil
 }
 
-func (us *userService) RestoreUser(ctx *gin.Context, uuid uuid.UUID) (sqlc.User, error) {
-	context := ctx.Request.Context()
+func (us *userService) RestoreUser(
+	ctx *gin.Context,
+	uuid uuid.UUID,
+) (sqlc.User, error) {
+	user, err := us.repo.Restore(
+		ctx.Request.Context(),
+		uuid,
+	)
 
-	DeletedUser, err := us.repo.Restore(context, uuid)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return sqlc.User{}, utils.NewError("user not found", utils.ErrCodeNotFound)
+			return sqlc.User{}, utils.NewError(
+				"user not found",
+				utils.ErrCodeNotFound,
+			)
 		}
 
-		return sqlc.User{}, utils.WrapError(err, "failed to delete user", utils.ErrCodeInternal)
+		return sqlc.User{}, utils.WrapError(
+			err,
+			"failed to restore user",
+			utils.ErrCodeInternal,
+		)
 	}
 
-	return DeletedUser, nil
+	us.invalidateUsersCache()
+
+	return user, nil
 }
 
 func (us *userService) DeleteUser(ctx *gin.Context, uuid uuid.UUID) error {
@@ -441,31 +357,25 @@ func (us *userService) DeleteUser(ctx *gin.Context, uuid uuid.UUID) error {
 		return utils.WrapError(err, "failed to restore user", utils.ErrCodeInternal)
 	}
 
-	// Clear cache redis
-	if err := us.cache.Clear("users:*"); err != nil {
-		logger.Log.Warn().Err(err).Msg("Failed to clear cache")
-	}
+	us.invalidateUsersCache()
 
 	return nil
 }
 
-func (us *userService) generateCacheKey(search, orderBy, sort string, page, limit int32, deleted bool) string {
-	search = strings.TrimSpace(search)
-	if search == "" {
-		search = "none"
-	}
-
-	orderBy = strings.TrimSpace(orderBy)
-	if orderBy == "" {
-		orderBy = "user_created_at"
-	}
-
-	sort = strings.ToLower(strings.TrimSpace(sort))
-	if sort == "" {
-		sort = "desc"
-	}
-
-	return fmt.Sprintf("users:%s:%s:%s:%d:%d:%t", search, orderBy, sort, page, limit, deleted)
+func (us *userService) generateCacheKey(
+	search, orderBy, sort string,
+	page, limit int32,
+	deleted bool,
+) string {
+	return fmt.Sprintf(
+		"users:list:%q:%q:%q:%d:%d:%t",
+		search,
+		orderBy,
+		sort,
+		page,
+		limit,
+		deleted,
+	)
 }
 
 func (us *userService) GetAllUsersKeyset(
@@ -581,4 +491,11 @@ func (us *userService) GetAllUsersKeysetV2(
 		cursorUserID,
 		limit,
 	)
+}
+
+func (us *userService) invalidateUsersCache() {
+	if err := us.cache.Clear("users:*"); err != nil {
+		logger.Log.Warn().
+			Msg("Failed to invalidate users cache")
+	}
 }

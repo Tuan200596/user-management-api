@@ -1,103 +1,94 @@
-include .env
-export
 
-CONN_STRING = postgresql://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=$(DB_SSLMODE)
+ENV_FILE ?= .env
+PERF_ENV_FILE ?= .env.perf
 
-MIGRATION_DIRS = internal/db/migrations
+DEV_COMPOSE = docker-compose.dev.yml
+PROD_COMPOSE = docker-compose.prod.yml
+NOAPP_COMPOSE = docker-compose.noapp.yml
+PERF_COMPOSE = docker-compose.perf.yml
 
-PROD_COMPOSE=docker-compose.prod.yml
-NOAPP_COMPOSE=docker-compose.noapp.yml
-DEV_COMPOSE=docker-compose.dev.yml
+DEV = docker compose -f $(DEV_COMPOSE) --env-file $(ENV_FILE)
+PROD = docker compose -f $(PROD_COMPOSE) --env-file $(ENV_FILE)
+NOAPP = docker compose -f $(NOAPP_COMPOSE) --env-file $(ENV_FILE)
+PERF = docker compose -f $(PERF_COMPOSE) --env-file $(PERF_ENV_FILE)
 
-ENV_FILE=.env
+.PHONY: help build server worker test vet check sqlc \
+	dev stop-dev logs-dev \
+	prod stop-prod logs-prod \
+	noapp stop-noapp \
+	perf stop-perf logs-perf \
+	migrate-up bash
 
-# Import database
-importdb:
-	docker exec -i postgres-db psql -U root -d master-golang < ./backupdb-master-golang.sql
+help:
+	@echo "Available commands:"
+	@echo "  make build       Build API and worker"
+	@echo "  make check       Build, test and vet"
+	@echo "  make sqlc        Generate database code"
+	@echo "  make dev         Start development services"
+	@echo "  make prod        Start production services"
+	@echo "  make noapp       Start infrastructure only"
+	@echo "  make perf        Start performance environment"
+	@echo "  make migrate-up  Apply pending migrations"
 
-# Export database
-exportdb:
-	docker exec -i postgres-db pg_dump -U root -d master-golang > ./backupdb-master-golang.sql
-
-# Build a binary file
 build:
-	go build -o bin/myapp.exe ./cmd/api
+	go build -trimpath -o bin/api.exe ./cmd/api
+	go build -trimpath -o bin/worker.exe ./cmd/worker
 
-run-binary:
-	./bin/myapp.exe   
-
-# Run server
 server:
-	 go run ./cmd/api
+	go run ./cmd/api
+
+worker:
+	go run ./cmd/worker
+
+test:
+	go test ./...
+
+vet:
+	go vet ./...
+
+check:
+	go build ./...
+	go test ./...
+	go vet ./...
 
 sqlc:
-	sqlc generate
+	sqlc generate -f sqlc.yml
 
-# Create a new migration (make migrate-create NAME=profiles)
-migrate-create:
-	migrate create -ext sql -dir $(MIGRATION_DIRS) -seq $(NAME)
-
-# Run all pending migration (make migrate-up)
-migrate-up:
-	migrate -path $(MIGRATION_DIRS) -database "$(CONN_STRING)" up
-
-# Rollback the last migration
-migrate-down:
-	migrate -path $(MIGRATION_DIRS) -database "$(CONN_STRING)" down 1
-
-# Rollback N migrations
-migrate-down-n:
-	migrate -path $(MIGRATION_DIRS) -database "$(CONN_STRING)" down $(N)
-
-# Force migration version (use with caution example: make migrate-force VERSION=1) 
-migrate-force:
-	migrate -path $(MIGRATION_DIRS) -database "$(CONN_STRING)" force $(VERSION)
-
-# Drop everything (include schema migration)
-migrate-drop:
-	migrate -path $(MIGRATION_DIRS) -database "$(CONN_STRING)" drop
-
-# Apply specific migration version (make migrate-goto VERSION=1)
-migrate-goto:
-	migrate -path $(MIGRATION_DIRS) -database "$(CONN_STRING)" goto $(VERSION)
-
-# Build container for dev
 dev:
-	docker compose -f $(DEV_COMPOSE) down
-	docker compose -f $(DEV_COMPOSE) --env-file $(ENV_FILE) up --build
+	$(DEV) up -d --build
+
+stop-dev:
+	$(DEV) down
+
+logs-dev:
+	$(DEV) logs -f --tail=100
+
+prod:
+	$(PROD) up -d --build
 
 stop-prod:
-	docker compose -f $(DEV_COMPOSE) down
+	$(PROD) down
 
-# Build container for production
-prod:
-	docker compose -f $(PROD_COMPOSE) down
-	docker compose -f $(PROD_COMPOSE) --env-file $(ENV_FILE) up -d --build
-
-# Build container for noapp
-noapp:
-	docker compose -f $(NOAPP_COMPOSE) down
-	docker compose -f $(NOAPP_COMPOSE) --env-file $(ENV_FILE) up -d --build
-
-# Stop all container noapp
-stop-noapp:
-	docker compose -f $(NOAPP_COMPOSE) down
-
-# Build container for production
-prod:
-	docker compose -f $(PROD_COMPOSE) down
-	docker compose -f $(PROD_COMPOSE) --env-file $(ENV_FILE) up -d --build	
-
-# Stop all container production
-stop-prod:
-	docker compose -f $(PROD_COMPOSE) down
-
-# View logs container production
 logs-prod:
-	docker compose -f $(PROD_COMPOSE) logs -f --tail=100
+	$(PROD) logs -f --tail=100
 
-# Go to container golang-api
+noapp:
+	$(NOAPP) up -d
+
+stop-noapp:
+	$(NOAPP) down
+
+perf:
+	$(PERF) up -d --build
+
+stop-perf:
+	$(PERF) down
+
+logs-perf:
+	$(PERF) logs -f --tail=100
+
+migrate-up:
+	$(DEV) run --rm migrate
+
 bash:
-	docker exec -it golang-api /bin/sh
-
-.PHONY: importdb exportdb server migrate-create migrate-up migrate-down migrate-force migrate-drop migrate-goto migrate-down-n sqlc build run-binary prod stop-prod logs-prod bash noapp stop-noapp dev prod
+	$(DEV) exec api sh
