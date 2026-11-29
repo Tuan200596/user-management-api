@@ -1,6 +1,4 @@
 
-# Performance testing environment.
-# The project name is retained to preserve existing benchmark volumes.
 name: user-management-api
 
 services:
