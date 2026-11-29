@@ -143,18 +143,52 @@ func (js *JWTService) ParseToken(
 	return token, claims, nil
 }
 
+func (js *JWTService) ParseAccessToken(
+	tokenString string,
+) (*EncryptedPayload, string, error) {
+	_, claims, err := js.ParseToken(tokenString)
+	if err != nil {
+		return nil, "", err
+	}
+
+	jti, ok := claims["jti"].(string)
+	if !ok || jti == "" {
+		return nil, "", utils.NewError(
+			"Invalid token identifier",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	if _, err := uuid.Parse(jti); err != nil {
+		return nil, "", utils.NewError(
+			"Invalid token identifier",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	payload, err := js.decryptPayload(claims)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return payload, jti, nil
+}
+
 func (js *JWTService) DecryptAccessTokenPayload(
 	tokenString string,
 ) (*EncryptedPayload, error) {
-	_, claims, err := js.ParseToken(tokenString)
-	if err != nil {
-		return nil, err
-	}
+	payload, _, err := js.ParseAccessToken(tokenString)
 
+	return payload, err
+}
+
+func (js *JWTService) decryptPayload(
+	claims jwt.MapClaims,
+) (*EncryptedPayload, error) {
 	encryptedData, ok := claims["data"].(string)
 	if !ok || encryptedData == "" {
 		return nil, utils.NewError(
-			"Encoded data not found",
+			"Invalid token payload",
 			utils.ErrCodeUnauthorized,
 		)
 	}
@@ -178,6 +212,15 @@ func (js *JWTService) DecryptAccessTokenPayload(
 	); err != nil {
 		return nil, utils.NewError(
 			"Invalid token payload",
+			utils.ErrCodeUnauthorized,
+		)
+	}
+
+	userUUID, err := uuid.Parse(payload.UserUUID)
+
+	if err != nil || userUUID == uuid.Nil {
+		return nil, utils.NewError(
+			"Invalid token user identifier",
 			utils.ErrCodeUnauthorized,
 		)
 	}

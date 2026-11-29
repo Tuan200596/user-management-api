@@ -10,11 +10,14 @@ import (
 )
 
 var (
-	jwtService   auth.TokenService // để gọi các hàm trong Interface TokenService
+	jwtService   auth.TokenService
 	cacheService cache.RedisCacheService
 )
 
-func InitAuthMiddleware(service auth.TokenService, cache cache.RedisCacheService) {
+func InitAuthMiddleware(
+	service auth.TokenService,
+	cache cache.RedisCacheService,
+) {
 	jwtService = service
 	cacheService = cache
 }
@@ -22,42 +25,65 @@ func InitAuthMiddleware(service auth.TokenService, cache cache.RedisCacheService
 func AuthMiddleware() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		authHeader := ctx.GetHeader("Authorization")
-		if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-				"error": "Authorization header missing or invalid",
-			})
+
+		scheme, tokenString, ok := strings.Cut(
+			authHeader,
+			" ",
+		)
+
+		tokenString = strings.TrimSpace(tokenString)
+
+		if !ok ||
+			!strings.EqualFold(scheme, "Bearer") ||
+			tokenString == "" {
+
+			ctx.AbortWithStatusJSON(
+				http.StatusUnauthorized,
+				gin.H{
+					"error": "Authorization header missing or invalid",
+				},
+			)
 
 			return
 		}
 
-		tokenString := strings.TrimPrefix(authHeader, "Bearer ")
+		payload, jti, err := jwtService.ParseAccessToken(
+			tokenString,
+		)
 
-		_, claims, err := jwtService.ParseToken(tokenString)
 		if err != nil {
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-				"error": "Authorization header missing or invalid",
-			})
+			ctx.AbortWithStatusJSON(
+				http.StatusUnauthorized,
+				gin.H{
+					"error": "Invalid access token",
+				},
+			)
 
 			return
 		}
 
-		if jti, ok := claims["jti"].(string); ok {
-			key := "blacklist:" + jti
-			exists, err := cacheService.Exists(key)
-			if err == nil && exists {
-				ctx.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+		blacklistKey := "blacklist:" + jti
+
+		exists, err := cacheService.Exists(blacklistKey)
+
+		if err != nil {
+			ctx.AbortWithStatusJSON(
+				http.StatusServiceUnavailable,
+				gin.H{
+					"error": "Authentication service temporarily unavailable",
+				},
+			)
+
+			return
+		}
+
+		if exists {
+			ctx.AbortWithStatusJSON(
+				http.StatusUnauthorized,
+				gin.H{
 					"error": "Token revoked",
-				})
-
-				return
-			}
-		}
-
-		payload, err := jwtService.DecryptAccessTokenPayload(tokenString)
-		if err != nil {
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-				"error": "Authorization header missing or invalid",
-			})
+				},
+			)
 
 			return
 		}
@@ -67,7 +93,5 @@ func AuthMiddleware() gin.HandlerFunc {
 		ctx.Set("user_role", payload.Role)
 
 		ctx.Next()
-
 	}
-
 }

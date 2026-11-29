@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 )
 
 func EncryptAES(plainText []byte, key []byte) (string, error) {
@@ -19,17 +20,25 @@ func EncryptAES(plainText []byte, key []byte) (string, error) {
 	}
 
 	nonce := make([]byte, aesGCM.NonceSize())
+
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
 
-	cipherText := aesGCM.Seal(nonce, nonce, plainText, nil)
+	cipherText := aesGCM.Seal(
+		nonce,
+		nonce,
+		plainText,
+		nil,
+	)
 
 	return base64.URLEncoding.EncodeToString(cipherText), nil
 }
 
 func DecryptAES(cipherBase64 string, key []byte) ([]byte, error) {
-	cipherText, err := base64.URLEncoding.DecodeString(cipherBase64)
+	cipherText, err := base64.URLEncoding.DecodeString(
+		cipherBase64,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +54,18 @@ func DecryptAES(cipherBase64 string, key []byte) ([]byte, error) {
 	}
 
 	nonceSize := aesGCM.NonceSize()
-	nonce, cipherText := cipherText[:nonceSize], cipherText[nonceSize:]
 
-	return aesGCM.Open(nil, nonce, cipherText, nil)
+	if len(cipherText) < nonceSize+aesGCM.Overhead() {
+		return nil, errors.New("invalid ciphertext length")
+	}
+
+	nonce := cipherText[:nonceSize]
+	encryptedData := cipherText[nonceSize:]
+
+	return aesGCM.Open(
+		nil,
+		nonce,
+		encryptedData,
+		nil,
+	)
 }
