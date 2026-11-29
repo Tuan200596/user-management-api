@@ -474,23 +474,23 @@ SELECT user_id, user_uuid, user_email, user_password, user_fullname, user_age, u
 FROM users
 WHERE user_deleted_at IS NULL
 AND (
-    $3::TEXT IS NULL
-    OR $3::TEXT = ''
-    OR user_email ILIKE '%' || $3 || '%'
-    OR user_fullname ILIKE '%' || $3 || '%'
+    $1::TEXT IS NULL
+    OR $1::TEXT = ''
+    OR user_email ILIKE '%' || $1 || '%'
+    OR user_fullname ILIKE '%' || $1 || '%'
 )
 ORDER BY user_created_at ASC
-LIMIT $1 OFFSET $2
+LIMIT $3 OFFSET $2
 `
 
 type ListUsersUserCreatedAtAscParams struct {
-	Limit  int32  `json:"limit"`
-	Offset int32  `json:"offset"`
 	Search string `json:"search"`
+	Offset int32  `json:"offset"`
+	Limit  int32  `json:"limit"`
 }
 
 func (q *Queries) ListUsersUserCreatedAtAsc(ctx context.Context, arg ListUsersUserCreatedAtAscParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsersUserCreatedAtAsc, arg.Limit, arg.Offset, arg.Search)
+	rows, err := q.db.Query(ctx, listUsersUserCreatedAtAsc, arg.Search, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -526,23 +526,23 @@ SELECT user_id, user_uuid, user_email, user_password, user_fullname, user_age, u
 FROM users
 WHERE user_deleted_at IS NULL
 AND (
-    $3::TEXT IS NULL
-    OR $3::TEXT = ''
-    OR user_email ILIKE '%' || $3 || '%'
-    OR user_fullname ILIKE '%' || $3 || '%'
+    $1::TEXT IS NULL
+    OR $1::TEXT = ''
+    OR user_email ILIKE '%' || $1 || '%'
+    OR user_fullname ILIKE '%' || $1 || '%'
 )
 ORDER BY user_created_at DESC
-LIMIT $1 OFFSET $2
+LIMIT $3 OFFSET $2
 `
 
 type ListUsersUserCreatedAtDescParams struct {
-	Limit  int32  `json:"limit"`
-	Offset int32  `json:"offset"`
 	Search string `json:"search"`
+	Offset int32  `json:"offset"`
+	Limit  int32  `json:"limit"`
 }
 
 func (q *Queries) ListUsersUserCreatedAtDesc(ctx context.Context, arg ListUsersUserCreatedAtDescParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsersUserCreatedAtDesc, arg.Limit, arg.Offset, arg.Search)
+	rows, err := q.db.Query(ctx, listUsersUserCreatedAtDesc, arg.Search, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -579,35 +579,23 @@ SELECT user_id, user_uuid, user_email, user_password, user_fullname, user_age, u
 FROM users
 WHERE user_deleted_at IS NULL
 AND (
-    $3::TEXT IS NULL
-    OR $3::TEXT = '' -- TH: kh search data
-    OR user_email ILIKE '%' || $3 || '%' --ILIKE là không phân biệt hoa thường >< LIKE
-    OR user_fullname ILIKE '%' || $3 || '%' -- || nối chuỗi
+    $1::TEXT IS NULL
+    OR $1::TEXT = ''
+    OR user_email ILIKE '%' || $1 || '%'
+    OR user_fullname ILIKE '%' || $1 || '%'
 )
 ORDER BY user_id ASC
-LIMIT $1 OFFSET $2
+LIMIT $3 OFFSET $2
 `
 
 type ListUsersUserIdAscParams struct {
-	Limit  int32  `json:"limit"`
-	Offset int32  `json:"offset"`
 	Search string `json:"search"`
+	Offset int32  `json:"offset"`
+	Limit  int32  `json:"limit"`
 }
 
-// -- name: CountUsers :one
-// SELECT count(*)
-// FROM users
-// WHERE user_deleted_at IS NULL
-// AND (
-//
-//	sqlc.narg(search)::TEXT IS NULL
-//	OR sqlc.narg(search)::TEXT = ''
-//	OR user_email ILIKE '%' || sqlc.narg(search) || '%'
-//	OR user_fullname ILIKE '%' || sqlc.narg(search) || '%'
-//
-// );
 func (q *Queries) ListUsersUserIdAsc(ctx context.Context, arg ListUsersUserIdAscParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsersUserIdAsc, arg.Limit, arg.Offset, arg.Search)
+	rows, err := q.db.Query(ctx, listUsersUserIdAsc, arg.Search, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -644,24 +632,23 @@ SELECT user_id, user_uuid, user_email, user_password, user_fullname, user_age, u
 FROM users
 WHERE user_deleted_at IS NULL
 AND (
-    $3::TEXT IS NULL
-    OR $3::TEXT = ''
-    OR user_email ILIKE '%' || $3 || '%'
-    OR user_fullname ILIKE '%' || $3 || '%'
+    $1::TEXT IS NULL
+    OR $1::TEXT = ''
+    OR user_email ILIKE '%' || $1 || '%'
+    OR user_fullname ILIKE '%' || $1 || '%'
 )
 ORDER BY user_id DESC
-LIMIT $1 OFFSET $2
+LIMIT $3 OFFSET $2
 `
 
 type ListUsersUserIdDescParams struct {
-	Limit  int32  `json:"limit"`
-	Offset int32  `json:"offset"`
 	Search string `json:"search"`
+	Offset int32  `json:"offset"`
+	Limit  int32  `json:"limit"`
 }
 
-// Phân trang
 func (q *Queries) ListUsersUserIdDesc(ctx context.Context, arg ListUsersUserIdDescParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsersUserIdDesc, arg.Limit, arg.Offset, arg.Search)
+	rows, err := q.db.Query(ctx, listUsersUserIdDesc, arg.Search, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -931,7 +918,9 @@ SET
 WHERE
     user_uuid = $1::uuid
     AND user_deleted_at IS NOT NULL
-RETURNING user_id, user_uuid, user_email, user_password, user_fullname, user_age, user_status, user_level, user_deleted_at, user_created_at, user_updated_at
+RETURNING user_id, user_uuid, user_email, user_password,
+          user_fullname, user_age, user_status, user_level,
+          user_deleted_at, user_created_at, user_updated_at
 `
 
 func (q *Queries) RestoreUser(ctx context.Context, userUuid uuid.UUID) (User, error) {
@@ -960,7 +949,9 @@ SET
 WHERE
     user_uuid = $1::uuid
     AND user_deleted_at IS NULL
-RETURNING user_id, user_uuid, user_email, user_password, user_fullname, user_age, user_status, user_level, user_deleted_at, user_created_at, user_updated_at
+RETURNING user_id, user_uuid, user_email, user_password,
+          user_fullname, user_age, user_status, user_level,
+          user_deleted_at, user_created_at, user_updated_at
 `
 
 func (q *Queries) SoftDeleteUser(ctx context.Context, userUuid uuid.UUID) (User, error) {
@@ -987,7 +978,9 @@ DELETE FROM users
 WHERE
     user_uuid = $1::uuid
     AND user_deleted_at IS NOT NULL
-RETURNING user_id, user_uuid, user_email, user_password, user_fullname, user_age, user_status, user_level, user_deleted_at, user_created_at, user_updated_at
+RETURNING user_id, user_uuid, user_email, user_password,
+          user_fullname, user_age, user_status, user_level,
+          user_deleted_at, user_created_at, user_updated_at
 `
 
 func (q *Queries) TrashUser(ctx context.Context, userUuid uuid.UUID) (User, error) {
@@ -1015,7 +1008,9 @@ SET user_password = $1
 WHERE
     user_uuid = $2::uuid
     AND user_deleted_at IS NULL
-RETURNING user_id, user_uuid, user_email, user_password, user_fullname, user_age, user_status, user_level, user_deleted_at, user_created_at, user_updated_at
+RETURNING user_id, user_uuid, user_email, user_password,
+          user_fullname, user_age, user_status, user_level,
+          user_deleted_at, user_created_at, user_updated_at
 `
 
 type UpdatePasswordParams struct {
@@ -1045,14 +1040,14 @@ func (q *Queries) UpdatePassword(ctx context.Context, arg UpdatePasswordParams) 
 const updateUser = `-- name: UpdateUser :one
 UPDATE users
 SET
-    user_password = COALESCE($1, user_password), -- (nul,'abc') -> 'abc' ; ('def','abc') -> 'def'; sqlc.narg để kiểm tra null  
+    user_password = COALESCE($1, user_password),
     user_fullname = COALESCE($2, user_fullname),
     user_age = COALESCE($3, user_age),
     user_status = COALESCE($4, user_status),
     user_level = COALESCE($5, user_level)
 WHERE
     user_uuid = $6::uuid
-    AND user_deleted_at IS NULL -- chỉ sửa những người chưa xóa 
+    AND user_deleted_at IS NULL
 RETURNING user_id, user_uuid, user_email, user_password, user_fullname, user_age, user_status, user_level, user_deleted_at, user_created_at, user_updated_at
 `
 
@@ -1065,7 +1060,6 @@ type UpdateUserParams struct {
 	UserUuid     uuid.UUID `json:"user_uuid"`
 }
 
-// Nếu không cần dùng NULL thì dùng $1 #2 ...
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateUser,
 		arg.UserPassword,

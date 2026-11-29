@@ -23,18 +23,7 @@ type Querier interface {
 	ListUsersKeysetIDDesc(ctx context.Context, arg ListUsersKeysetIDDescParams) ([]User, error)
 	ListUsersUserCreatedAtAsc(ctx context.Context, arg ListUsersUserCreatedAtAscParams) ([]User, error)
 	ListUsersUserCreatedAtDesc(ctx context.Context, arg ListUsersUserCreatedAtDescParams) ([]User, error)
-	// -- name: CountUsers :one
-	// SELECT count(*)
-	// FROM users
-	// WHERE user_deleted_at IS NULL
-	// AND (
-	//     sqlc.narg(search)::TEXT IS NULL
-	//     OR sqlc.narg(search)::TEXT = ''
-	//     OR user_email ILIKE '%' || sqlc.narg(search) || '%'
-	//     OR user_fullname ILIKE '%' || sqlc.narg(search) || '%'
-	// );
 	ListUsersUserIdAsc(ctx context.Context, arg ListUsersUserIdAscParams) ([]User, error)
-	// Phân trang
 	ListUsersUserIdDesc(ctx context.Context, arg ListUsersUserIdDescParams) ([]User, error)
 	ListUsersV2UserCreatedAtAsc(ctx context.Context, arg ListUsersV2UserCreatedAtAscParams) ([]User, error)
 	ListUsersV2UserCreatedAtDesc(ctx context.Context, arg ListUsersV2UserCreatedAtDescParams) ([]User, error)
@@ -44,7 +33,6 @@ type Querier interface {
 	SoftDeleteUser(ctx context.Context, userUuid uuid.UUID) (User, error)
 	TrashUser(ctx context.Context, userUuid uuid.UUID) (User, error)
 	UpdatePassword(ctx context.Context, arg UpdatePasswordParams) (User, error)
-	// Nếu không cần dùng NULL thì dùng $1 #2 ...
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
 }
 
