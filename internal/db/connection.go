@@ -6,11 +6,11 @@ import (
 
 	"time"
 
-	"duytuan.com/hocgo-lang/internal/config"
-	"duytuan.com/hocgo-lang/internal/db/sqlc"
-	"duytuan.com/hocgo-lang/internal/utils"
-	"duytuan.com/hocgo-lang/pgk/logger"
-	"duytuan.com/hocgo-lang/pgk/pgx"
+	"github.com/Tuan200596/user-management-api/internal/config"
+	"github.com/Tuan200596/user-management-api/internal/db/sqlc"
+	"github.com/Tuan200596/user-management-api/internal/utils"
+	"github.com/Tuan200596/user-management-api/pgk/logger"
+	"github.com/Tuan200596/user-management-api/pgk/pgx"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/tracelog"
 )

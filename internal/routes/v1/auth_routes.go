@@ -1,7 +1,7 @@
 package v1routes
 
 import (
-	v1handler "duytuan.com/hocgo-lang/internal/handler/v1"
+	v1handler "github.com/Tuan200596/user-management-api/internal/handler/v1"
 	"github.com/gin-gonic/gin"
 )
 

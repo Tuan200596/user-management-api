@@ -1,11 +1,11 @@
 package routes
 
 import (
-	"duytuan.com/hocgo-lang/internal/middleware"
-	v1routes "duytuan.com/hocgo-lang/internal/routes/v1"
-	"duytuan.com/hocgo-lang/internal/utils"
-	"duytuan.com/hocgo-lang/pgk/auth"
-	"duytuan.com/hocgo-lang/pgk/cache"
+	"github.com/Tuan200596/user-management-api/internal/middleware"
+	v1routes "github.com/Tuan200596/user-management-api/internal/routes/v1"
+	"github.com/Tuan200596/user-management-api/internal/utils"
+	"github.com/Tuan200596/user-management-api/pgk/auth"
+	"github.com/Tuan200596/user-management-api/pgk/cache"
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 )

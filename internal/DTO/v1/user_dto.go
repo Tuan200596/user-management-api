@@ -3,8 +3,8 @@ package v1dto
 import (
 	"github.com/google/uuid"
 
-	"duytuan.com/hocgo-lang/internal/db/sqlc"
-	"duytuan.com/hocgo-lang/internal/utils"
+	"github.com/Tuan200596/user-management-api/internal/db/sqlc"
+	"github.com/Tuan200596/user-management-api/internal/utils"
 )
 
 type UserDTO struct {

@@ -1,11 +1,11 @@
 package app
 
 import (
-	v1handler "duytuan.com/hocgo-lang/internal/handler/v1"
-	"duytuan.com/hocgo-lang/internal/repository"
-	"duytuan.com/hocgo-lang/internal/routes"
-	v1routes "duytuan.com/hocgo-lang/internal/routes/v1"
-	v1service "duytuan.com/hocgo-lang/internal/service/v1"
+	v1handler "github.com/Tuan200596/user-management-api/internal/handler/v1"
+	"github.com/Tuan200596/user-management-api/internal/repository"
+	"github.com/Tuan200596/user-management-api/internal/routes"
+	v1routes "github.com/Tuan200596/user-management-api/internal/routes/v1"
+	v1service "github.com/Tuan200596/user-management-api/internal/service/v1"
 )
 
 type UserModule struct {

@@ -7,10 +7,10 @@ import (
 
 	"github.com/google/uuid"
 
-	v1dto "duytuan.com/hocgo-lang/internal/DTO/v1"
-	v1service "duytuan.com/hocgo-lang/internal/service/v1"
-	"duytuan.com/hocgo-lang/internal/utils"
-	"duytuan.com/hocgo-lang/internal/validation"
+	v1dto "github.com/Tuan200596/user-management-api/internal/DTO/v1"
+	v1service "github.com/Tuan200596/user-management-api/internal/service/v1"
+	"github.com/Tuan200596/user-management-api/internal/utils"
+	"github.com/Tuan200596/user-management-api/internal/validation"
 	"github.com/gin-gonic/gin"
 )
 

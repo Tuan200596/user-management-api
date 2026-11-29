@@ -8,9 +8,9 @@ import (
 	"os"
 	"time"
 
-	"duytuan.com/hocgo-lang/internal/db/sqlc"
-	"duytuan.com/hocgo-lang/internal/utils"
-	"duytuan.com/hocgo-lang/pgk/cache"
+	"github.com/Tuan200596/user-management-api/internal/db/sqlc"
+	"github.com/Tuan200596/user-management-api/internal/utils"
+	"github.com/Tuan200596/user-management-api/pgk/cache"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )

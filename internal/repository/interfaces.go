@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"duytuan.com/hocgo-lang/internal/db/sqlc"
+	"github.com/Tuan200596/user-management-api/internal/db/sqlc"
 )
 
 type UserRepository interface {

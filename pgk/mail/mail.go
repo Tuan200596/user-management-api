@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"duytuan.com/hocgo-lang/internal/config"
-	"duytuan.com/hocgo-lang/internal/utils"
-	"duytuan.com/hocgo-lang/pgk/logger"
+	"github.com/Tuan200596/user-management-api/internal/config"
+	"github.com/Tuan200596/user-management-api/internal/utils"
+	"github.com/Tuan200596/user-management-api/pgk/logger"
 	"github.com/rs/zerolog"
 )
 

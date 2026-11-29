@@ -9,11 +9,11 @@ import (
 	"syscall"
 	"time"
 
-	"duytuan.com/hocgo-lang/internal/config"
-	"duytuan.com/hocgo-lang/internal/utils"
-	"duytuan.com/hocgo-lang/pgk/logger"
-	"duytuan.com/hocgo-lang/pgk/mail"
-	"duytuan.com/hocgo-lang/pgk/rabbitmq"
+	"github.com/Tuan200596/user-management-api/internal/config"
+	"github.com/Tuan200596/user-management-api/internal/utils"
+	"github.com/Tuan200596/user-management-api/pgk/logger"
+	"github.com/Tuan200596/user-management-api/pgk/mail"
+	"github.com/Tuan200596/user-management-api/pgk/rabbitmq"
 	"github.com/joho/godotenv"
 	"github.com/rs/zerolog"
 )

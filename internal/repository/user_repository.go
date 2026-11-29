@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"duytuan.com/hocgo-lang/internal/db/sqlc"
+	"github.com/Tuan200596/user-management-api/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )

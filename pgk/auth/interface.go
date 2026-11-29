@@ -1,7 +1,7 @@
 package auth
 
 import (
-	"duytuan.com/hocgo-lang/internal/db/sqlc"
+	"github.com/Tuan200596/user-management-api/internal/db/sqlc"
 	"github.com/golang-jwt/jwt/v5"
 )
 

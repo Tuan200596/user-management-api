@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"duytuan.com/hocgo-lang/pgk/logger"
+	"github.com/Tuan200596/user-management-api/pgk/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"

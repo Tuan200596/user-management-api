@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"duytuan.com/hocgo-lang/pgk/logger"
+	"github.com/Tuan200596/user-management-api/pgk/logger"
 	"github.com/rs/zerolog"
 )
 

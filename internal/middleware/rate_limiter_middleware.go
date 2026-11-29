@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"duytuan.com/hocgo-lang/internal/utils"
+	"github.com/Tuan200596/user-management-api/internal/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
 	"golang.org/x/time/rate"

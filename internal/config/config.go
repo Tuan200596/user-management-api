@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"duytuan.com/hocgo-lang/internal/utils"
+	"github.com/Tuan200596/user-management-api/internal/utils"
 )
 
 type DatabaseConfig struct {

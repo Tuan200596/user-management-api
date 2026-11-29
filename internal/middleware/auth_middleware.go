@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"duytuan.com/hocgo-lang/pgk/auth"
-	"duytuan.com/hocgo-lang/pgk/cache"
+	"github.com/Tuan200596/user-management-api/pgk/auth"
+	"github.com/Tuan200596/user-management-api/pgk/cache"
 	"github.com/gin-gonic/gin"
 )
 
