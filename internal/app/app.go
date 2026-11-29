@@ -70,7 +70,15 @@ func NewApplication(
 		metrics.NewPgxPoolCollector(db.DBPool),
 	)
 
-	redisClient := config.NewRedisClient()
+	redisClient, err := config.NewRedisClient()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"initialize Redis: %w",
+			err,
+		)
+	}
+
+	logger.Log.Info().Msg("Connected to Redis")
 
 	cacheRedisService := cache.NewRedisCacheService(
 		redisClient,

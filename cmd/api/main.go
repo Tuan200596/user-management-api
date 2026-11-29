@@ -1,7 +1,8 @@
 package main
 
 import (
-	"path/filepath"
+	"errors"
+	"io/fs"
 
 	"github.com/Tuan200596/user-management-api/internal/app"
 	"github.com/Tuan200596/user-management-api/internal/config"
@@ -11,47 +12,45 @@ import (
 )
 
 func main() {
-	// // Load .env file
-	// if err := godotenv.Load(".env"); err != nil {
-	// 	log.Println("No .env file found, using system environment variables")
-	// }
+	envErr := godotenv.Load()
 
-	rootDir := utils.MustGetWorkingDir()
+	logger.Log = utils.NewLoggerWithPath(
+		"app.log",
+		"info",
+	)
 
-	logFile := filepath.Join(rootDir, "internal/logs/app.log")
+	switch {
+	case envErr == nil:
+		logger.Log.Info().
+			Msg("Loaded environment configuration")
 
-	logger.InitLogger(logger.LoggerConfig{
-		Level:      "info",
-		Filename:   logFile,
-		MaxSize:    1,
-		MaxBackups: 5,
-		MaxAge:     5,
-		Compress:   true,
-		IsDev:      utils.GetEnv("APP_EVN", "development"),
-	})
+	case errors.Is(envErr, fs.ErrNotExist):
+		logger.Log.Info().
+			Msg("Using system environment variables")
 
-	if err := godotenv.Load(filepath.Join(rootDir, ".env")); err != nil {
-		logger.Log.Warn().Msg("No .env file found")
-	} else {
-		logger.Log.Info().Msg("Loaded successfully .env in api process")
+	default:
+		logger.Log.Fatal().
+			Msg("Failed to load environment configuration")
 	}
 
-	appLogger := utils.NewLoggerWithPath("logs/app.log", "info")
-	logger.Log = appLogger
-
-	// Initialize configuration
 	cfg := config.NewConfig()
 
-	// Initialize application
+	if err := cfg.ValidateAPI(); err != nil {
+		logger.Log.Fatal().
+			Err(err).
+			Msg("Invalid API configuration")
+	}
+
 	application, err := app.NewApplication(cfg)
 	if err != nil {
-		logger.Log.Fatal().Err(err).Msg("Failed to initialize application")
+		logger.Log.Fatal().
+			Err(err).
+			Msg("Failed to initialize application")
 	}
 
-	// Start server
 	if err := application.Run(); err != nil {
-		logger.Log.Fatal().Err(err).Msg("Application run failed")
+		logger.Log.Fatal().
+			Err(err).
+			Msg("Application run failed")
 	}
 }
-
-// C:\Users\DELL\Downloads\RestAPI\lesson12-project-shopping-carts

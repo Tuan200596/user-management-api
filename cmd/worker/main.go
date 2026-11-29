@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"os/signal"
-	"path/filepath"
-	"sync"
 	"syscall"
 	"time"
 
@@ -18,157 +20,246 @@ import (
 	"github.com/rs/zerolog"
 )
 
+const (
+	emailQueueName        = "auth_email_queue"
+	workerShutdownTimeout = 10 * time.Second
+)
+
 type Worker struct {
 	rabbitMQ    rabbitmq.RabbitMQService
 	mailService mail.EmailProviderService
-	cfg         *config.Config
 	logger      *zerolog.Logger
 }
 
-func NewWorker(cfg *config.Config) *Worker {
-	log := utils.NewLoggerWithPath("worker.log", "info")
-
-	// Connect RabbitMQ
-	rabbitMQ, err := rabbitmq.NewRabbitMQService(
-		utils.GetEnv("RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672/"), log,
+func NewWorker(cfg *config.Config) (*Worker, error) {
+	workerLogger := utils.NewLoggerWithPath(
+		"worker.log",
+		"info",
 	)
 
+	mailLogger := utils.NewLoggerWithPath(
+		"mail.log",
+		"info",
+	)
+
+	factory, err := mail.NewProviderFactory(
+		mail.ProviderType(cfg.MailProviderType),
+	)
 	if err != nil {
-		log.Fatal().Err(err).Msg("Failed to init RabbitMQ service")
+		return nil, fmt.Errorf(
+			"initialize mail provider factory: %w",
+			err,
+		)
 	}
 
-	// Init MailService
-	mailLogger := utils.NewLoggerWithPath("mail.log", "info")
-	// factory, err := mail.NewProviderFactory(mail.ProviderMailtrap)
-	factory, err := mail.NewProviderFactory(mail.ProviderType(cfg.MailProviderType))
+	mailService, err := mail.NewMailService(
+		cfg,
+		mailLogger,
+		factory,
+	)
 	if err != nil {
-		mailLogger.Error().Err(err).Msg("Failed to create mail provider factory")
-		return nil
+		return nil, fmt.Errorf(
+			"initialize mail service: %w",
+			err,
+		)
 	}
 
-	mailService, err := mail.NewMailService(cfg, mailLogger, factory)
+	rabbitmqURL := os.Getenv("RABBITMQ_URL")
+	if rabbitmqURL == "" {
+		return nil, errors.New(
+			"RABBITMQ_URL is required",
+		)
+	}
+
+	rabbitMQService, err := rabbitmq.NewRabbitMQService(
+		rabbitmqURL,
+		workerLogger,
+	)
 	if err != nil {
-		mailLogger.Error().Err(err).Msg("Failed to initialize mail service")
-		return nil
+		return nil, errors.New(
+			"failed to initialize RabbitMQ service",
+		)
 	}
 
 	return &Worker{
-		rabbitMQ:    rabbitMQ,
+		rabbitMQ:    rabbitMQService,
 		mailService: mailService,
-		cfg:         cfg,
-		logger:      log,
-	}
+		logger:      workerLogger,
+	}, nil
 }
 
 func (w *Worker) Start(ctx context.Context) error {
-	const emailQueueName = "auth_email_queue"
-
 	handler := func(body []byte) error {
-		w.logger.Debug().Msgf("Received message: %s", string(body))
-
 		var email mail.Email
+
 		if err := json.Unmarshal(body, &email); err != nil {
-			w.logger.Error().Err(err).Msg("Failed to unmarshal message")
-			return err
+			w.logger.Error().
+				Msg("Invalid email queue message")
+
+			return errors.New(
+				"invalid email queue message",
+			)
 		}
 
 		if err := w.mailService.SendMail(ctx, &email); err != nil {
-			return utils.NewError("Failed to send passwod reset email", utils.ErrCodeInternal)
+			w.logger.Error().
+				Msg("Failed to send email")
+
+			return errors.New(
+				"failed to send email",
+			)
 		}
 
-		w.logger.Info().Msgf("Email sent successfully to %v", email.To)
+		w.logger.Info().
+			Msg("Email sent successfully")
 
 		return nil
 	}
 
-	if err := w.rabbitMQ.Consume(ctx, emailQueueName, handler); err != nil {
-		w.logger.Error().Err(err).Msg("Failed to satrt consumer")
-		return err
+	if err := w.rabbitMQ.Consume(
+		ctx,
+		emailQueueName,
+		handler,
+	); err != nil {
+		return fmt.Errorf(
+			"start email consumer: %w",
+			err,
+		)
 	}
 
-	w.logger.Info().Msgf("Worker started, consuming from queue: %s", emailQueueName)
+	w.logger.Info().
+		Str("queue", emailQueueName).
+		Msg("Worker started")
 
 	<-ctx.Done()
-	w.logger.Info().Msgf("Worker stopped consuming due to context cancellation")
+
+	w.logger.Info().
+		Msg("Worker context cancelled")
 
 	return ctx.Err()
 }
 
-func (w *Worker) Shutdown(ctx context.Context) error {
-	w.logger.Info().Msg("Shutting down worker ... ")
+func (w *Worker) Shutdown() error {
+	w.logger.Info().
+		Msg("Shutting down worker")
 
 	if err := w.rabbitMQ.Close(); err != nil {
-		w.logger.Error().Err(err).Msg("Failed to close RabbitMQ")
-		return err
+		return fmt.Errorf(
+			"close RabbitMQ connection: %w",
+			err,
+		)
 	}
 
-	w.logger.Info().Msg("RabbitMQ connection closed successfully")
-
-	select {
-	case <-ctx.Done():
-		if ctx.Err() == context.DeadlineExceeded {
-			w.logger.Warn().Msg("Shutdown timeout exceeded")
-			return ctx.Err()
-		}
-	default:
-	}
-
-	w.logger.Info().Msg("Worker shutdown completed")
+	w.logger.Info().
+		Msg("RabbitMQ connection closed")
 
 	return nil
 }
 
-func main() {
-	rootDir := utils.MustGetWorkingDir()
+func run() error {
+	envErr := godotenv.Load()
 
-	logFile := filepath.Join(rootDir, "internal/logs/app.log")
+	logger.Log = utils.NewLoggerWithPath(
+		"app.log",
+		"info",
+	)
 
-	logger.InitLogger(logger.LoggerConfig{
-		Level:      "info",
-		Filename:   logFile,
-		MaxSize:    1,
-		MaxBackups: 5,
-		MaxAge:     5,
-		Compress:   true,
-		IsDev:      utils.GetEnv("APP_EVN", "development"),
-	})
+	switch {
+	case envErr == nil:
+		logger.Log.Info().
+			Msg("Loaded environment configuration")
 
-	if err := godotenv.Load(filepath.Join(rootDir, ".env")); err != nil {
-		logger.Log.Warn().Msg("⚠️ No .env file found")
-	} else {
-		logger.Log.Info().Msg("✅ Loaded successfully .env in worker proccess")
+	case errors.Is(envErr, fs.ErrNotExist):
+		logger.Log.Info().
+			Msg("Using system environment variables")
+
+	default:
+		return errors.New(
+			"failed to load environment configuration",
+		)
 	}
 
-	// Initialize configuration
 	cfg := config.NewConfig()
 
-	worker := NewWorker(cfg)
-	if worker == nil {
-		logger.Log.Fatal().Msg("Failed to create worker")
+	if err := cfg.ValidateWorker(); err != nil {
+		return fmt.Errorf(
+			"invalid worker configuration: %w",
+			err,
+		)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	worker, err := NewWorker(cfg)
+	if err != nil {
+		return fmt.Errorf(
+			"initialize worker: %w",
+			err,
+		)
+	}
+
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		syscall.SIGINT,
+		syscall.SIGTERM,
+		syscall.SIGHUP,
+	)
 	defer stop()
 
-	var wg sync.WaitGroup
-	wg.Add(1)
+	workerErr := make(chan error, 1)
 
 	go func() {
-		defer wg.Done()
-		if err := worker.Start(ctx); err != nil && err != context.Canceled {
-			logger.Log.Error().Err(err).Msg("Worker failed to start")
-		}
+		workerErr <- worker.Start(ctx)
 	}()
 
-	<-ctx.Done()
-	logger.Log.Info().Msg("Received shutdown signal")
+	var runErr error
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := worker.Shutdown(shutdownCtx); err != nil {
-		logger.Log.Error().Err(err).Msg("Shutdown failed")
+	select {
+	case <-ctx.Done():
+		logger.Log.Info().
+			Msg("Shutdown signal received")
+
+	case err := <-workerErr:
+		if err != nil &&
+			!errors.Is(err, context.Canceled) {
+			runErr = err
+		}
 	}
 
-	wg.Wait()
-	logger.Log.Info().Msg("Main process terminated")
+	stop()
+
+	shutdownDone := make(chan error, 1)
+
+	go func() {
+		shutdownDone <- worker.Shutdown()
+	}()
+
+	timer := time.NewTimer(workerShutdownTimeout)
+	defer timer.Stop()
+
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			return errors.Join(runErr, err)
+		}
+
+	case <-timer.C:
+		return errors.Join(
+			runErr,
+			errors.New("worker shutdown timed out"),
+		)
+	}
+
+	logger.Log.Info().
+		Msg("Worker process terminated")
+
+	return runErr
+}
+
+func main() {
+	if err := run(); err != nil {
+		logger.Log.Error().
+			Err(err).
+			Msg("Worker process failed")
+
+		os.Exit(1)
+	}
 }
