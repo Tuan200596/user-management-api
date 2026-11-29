@@ -1,0 +1,48 @@
+# Git
+.git
+.gitignore
+
+# Environment variables
+.env
+.env.*
+*.pem
+*.key
+
+# Build artifacts
+bin/
+tmp/
+build/
+dist/
+**/*.exe
+
+# Logs
+**/logs/
+**/*.log
+
+# Editor files
+.idea/
+.vscode/
+**/.DS_Store
+
+# Backup files
+**/*.bak
+**/*.backup
+
+# Local request payloads
+login.json
+login-seed.json
+forgot.json
+bad.json
+
+# Performance artifacts
+perf/
+perf-results/
+**/*.pb.gz
+**/*.pprof
+
+# Temporary workspace
+mnt/
+
+# Local benchmark artifacts
+pool-monitor-*.csv
+result-*.txt

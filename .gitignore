@@ -1,0 +1,65 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.perf.example
+*.pem
+*.key
+
+# Go binaries and build artifacts
+/bin/
+/tmp/
+/build/
+/dist/
+*.exe
+*.dll
+*.so
+*.test
+*.out
+
+# Logs
+logs/
+*.log
+
+# IDE and editor
+.idea/
+.vscode/
+*.swp
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Backup files
+*.bak
+*.backup
+
+# Local API request payloads
+/login.json
+/login-seed.json
+/forgot.json
+/bad.json
+
+# Generated benchmark data
+/perf/k6/uuids.json
+/perf/k6/cursors.json
+
+# Raw benchmark results
+/perf/results/
+/perf/scale-sweep/
+/perf-results/
+/perf/*.csv
+/perf/*.txt
+*.pb.gz
+*.pprof
+
+# Temporary workspace
+/mnt/
+
+# Local benchmark artifacts
+/pool-monitor-*.csv
+/result-*.txt
+
+# Legacy benchmark backups
+/perf/k6/*-backup.js

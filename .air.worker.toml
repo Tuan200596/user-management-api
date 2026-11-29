@@ -1,0 +1,44 @@
+
+root = "."
+tmp_dir = "tmp/worker"
+
+[build]
+    cmd = "go build -o ./tmp/worker/main ./cmd/worker"
+    entrypoint = ["./tmp/worker/main"]
+
+    include_dir = ["cmd/worker", "internal", "pgk"]
+    include_ext = ["go"]
+    include_file = ["go.mod", "go.sum"]
+
+    exclude_dir = [
+        "tmp",
+        "vendor",
+        "internal/logs",
+        "logs",
+        "perf",
+        "perf-results",
+        "mnt",
+        ".git"
+    ]
+
+    exclude_regex = ["_test\\.go"]
+    exclude_unchanged = true
+
+    delay = 1000
+    stop_on_error = true
+    send_interrupt = true
+    kill_delay = "2s"
+
+    log = "build.log"
+
+[log]
+    time = true
+
+[color]
+    main = "magenta"
+    watcher = "cyan"
+    build = "yellow"
+    runner = "green"
+
+[misc]
+    clean_on_exit = true

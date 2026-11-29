@@ -1,0 +1,15 @@
+
+# Normalize text files to LF across platforms.
+* text=auto eol=lf
+
+# Windows command scripts.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary
+*.exe binary
+*.zip binary
