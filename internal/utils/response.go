@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,7 @@ const (
 	ErrCodeConflict        ErrorCode = "CONFLICT"
 	ErrCodeInternal        ErrorCode = "INTERNAL_SERVER_ERROR"
 	ErrCodeUnauthorized    ErrorCode = "UNAUTHORIZED"
+	ErrCodeForbidden       ErrorCode = "FORBIDDEN"
 	ErrCodeTooManyRequests ErrorCode = "TOO_MANY_REQUESTS"
 )
 
@@ -30,8 +32,31 @@ type APIResponse struct {
 	Pagination any    `json:"pagination,omitempty"`
 }
 
+// Error implements the standard error interface.
 func (ae *AppError) Error() string {
-	return ""
+	if ae == nil {
+		return ""
+	}
+
+	if ae.Message != "" {
+		return ae.Message
+	}
+
+	if ae.Err != nil {
+		return ae.Err.Error()
+	}
+
+	return string(ae.Code)
+}
+
+// Unwrap exposes the underlying error to errors.Is
+// and errors.As.
+func (ae *AppError) Unwrap() error {
+	if ae == nil {
+		return nil
+	}
+
+	return ae.Err
 }
 
 func NewError(message string, code ErrorCode) error {
@@ -41,37 +66,62 @@ func NewError(message string, code ErrorCode) error {
 	}
 }
 
-func WrapError(err error, message string, code ErrorCode) error {
+func WrapError(
+	err error,
+	message string,
+	code ErrorCode,
+) error {
 	return &AppError{
-		Err:     err,
 		Message: message,
 		Code:    code,
+		Err:     err,
 	}
 }
 
 func ResponseError(ctx *gin.Context, err error) {
-	if appErr, ok := err.(*AppError); ok {
+	var appErr *AppError
+
+	if errors.As(err, &appErr) && appErr != nil {
 		status := httpStatusFromCode(appErr.Code)
-		response := gin.H{
-			"error": CapitalizeFirst(appErr.Message),
+
+		// Never expose internal errors to API clients.
+		if status == http.StatusInternalServerError {
+			respondInternalError(ctx)
+			return
+		}
+
+		message := appErr.Message
+		if message == "" {
+			message = http.StatusText(status)
+		}
+
+		ctx.JSON(status, gin.H{
+			"error": CapitalizeFirst(message),
 			"code":  appErr.Code,
-		}
+		})
 
-		if appErr.Err != nil {
-			response["detail"] = appErr.Err.Error()
-		}
-
-		ctx.JSON(status, response)
 		return
 	}
 
-	ctx.JSON(http.StatusInternalServerError, gin.H{
-		"error": err.Error(),
-		"code":  ErrCodeInternal,
-	})
+	respondInternalError(ctx)
 }
 
-func ResponseSuccess(ctx *gin.Context, status int, message string, data ...any) {
+func respondInternalError(ctx *gin.Context) {
+	ctx.JSON(
+		http.StatusInternalServerError,
+		gin.H{
+			"error": "Internal server error",
+			"code":  ErrCodeInternal,
+		},
+	)
+}
+
+func ResponseSuccess(
+	ctx *gin.Context,
+	status int,
+	message string,
+	data ...any,
+) {
 	resp := APIResponse{
 		Status:  "success",
 		Message: CapitalizeFirst(message),
@@ -95,6 +145,7 @@ func ResponseSuccess(ctx *gin.Context, status int, message string, data ...any) 
 
 	ctx.JSON(status, resp)
 }
+
 func ResponseSuccessCode(ctx *gin.Context, status int) {
 	ctx.Status(status)
 }
@@ -111,14 +162,22 @@ func httpStatusFromCode(code ErrorCode) int {
 	switch code {
 	case ErrCodeBadRequest:
 		return http.StatusBadRequest
+
 	case ErrCodeNotFound:
 		return http.StatusNotFound
+
 	case ErrCodeConflict:
 		return http.StatusConflict
+
 	case ErrCodeUnauthorized:
 		return http.StatusUnauthorized
+
+	case ErrCodeForbidden:
+		return http.StatusForbidden
+
 	case ErrCodeTooManyRequests:
 		return http.StatusTooManyRequests
+
 	default:
 		return http.StatusInternalServerError
 	}
