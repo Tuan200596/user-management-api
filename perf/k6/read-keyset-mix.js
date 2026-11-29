@@ -31,6 +31,8 @@ export const options = {
   },
   thresholds: {
     http_req_failed: ['rate<0.01'],
+    checks: ['rate>0.99'],
+    dropped_iterations: ['count<100'],
     'http_req_duration{endpoint:list_hot}': ['p(95)<300'],
     'http_req_duration{endpoint:list_cold}': ['p(95)<500'],
     'http_req_duration{endpoint:user_by_uuid}': ['p(95)<300'],
@@ -77,8 +79,7 @@ export default function (data) {
   let isList = false;
 
   if (r < 0.5) {
-    // 50%: first page, suitable for repeated/cacheable reads.
-    url =
+      // 50%: repeated first-page reads.   
       `${BASE}/api/v1/users` +
       '?limit=15&order_by=user_created_at&sort=desc';
 

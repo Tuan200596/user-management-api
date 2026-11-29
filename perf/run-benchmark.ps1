@@ -41,7 +41,7 @@ try {
         -e BASE_URL=http://nginx `
         -e PROFILE=steady `
         -e "RATE=$Rate" `
-        k6 run /scripts/read.js 2>&1 |
+        k6 run /scripts/read-keyset-mix.js 2>&1 |
         Tee-Object -FilePath $logPath
 
     Write-Host "k6 exit code: $LASTEXITCODE"
