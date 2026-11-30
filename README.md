@@ -150,12 +150,6 @@ docker compose -f docker-compose.dev.yml --env-file .env up -d --build
 
 Môi trường Development hỗ trợ Hot Reload bằng Air và tự động thực hiện database migration.
 
-### Production Environment
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env up -d --build
-```
-
 ### Performance Environment
 
 ```bash
